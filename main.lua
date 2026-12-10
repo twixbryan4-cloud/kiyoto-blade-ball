@@ -568,6 +568,8 @@ local startedAt,omitted=0,0
 local burst,burstAt={},-1
 local movement={}
 local fullReport=""
+local modelEvents={}
+local partLinks={}
 local function disconnectAll(links)
     for _,link in ipairs(links) do link:Disconnect() end
     table.clear(links)
@@ -584,8 +586,17 @@ local function record(message,group)
     captureLines[#captureLines+1]=entry
     if group then burst[message]=entry end
 end
+local function clearPartLinks()
+    for _,links in pairs(partLinks) do disconnectAll(links) end
+    table.clear(partLinks)
+end
+local function markModel(obj,action,path)
+    if (obj.ClassName=="Model" or obj:IsA("Tool")) and #modelEvents<3000 then
+        table.insert(modelEvents,string.format("%6.2fs  %s · %s",os.clock()-startedAt,action,path))
+    end
+end
 local function watchAvatar(character)
-    disconnectAll(avatarLinks)
+    disconnectAll(avatarLinks);clearPartLinks()
     if not character then record("Aguardando personagem");return end
     local watched={}
     local function describe(obj)
@@ -598,6 +609,20 @@ local function watchAvatar(character)
         return obj.ClassName.." "..table.concat(path,"/")
     end
     local function inspect(obj,initial)
+        markModel(obj,initial and "Presente" or "Entrou",describe(obj))
+        if obj:IsA("MeshPart") and not partLinks[obj] then
+            local function visible() return obj.Transparency<1 and obj.LocalTransparencyModifier<1 end
+            local last=visible()
+            local function changed()
+                local nextVisible=visible()
+                if last~=nextVisible then
+                    last=nextVisible
+                    record((last and "Visível · " or "Oculto · ")..describe(obj))
+                end
+            end
+            partLinks[obj]={obj:GetPropertyChangedSignal("Transparency"):Connect(changed),
+                obj:GetPropertyChangedSignal("LocalTransparencyModifier"):Connect(changed)}
+        end
         if obj:IsA("Animator") and not watched[obj] then
             watched[obj]=true
             avatarLinks[#avatarLinks+1]=obj.AnimationPlayed:Connect(function(track)
@@ -615,18 +640,20 @@ local function watchAvatar(character)
     for _,obj in ipairs(character:GetDescendants()) do inspect(obj,true) end
     avatarLinks[#avatarLinks+1]=character.DescendantAdded:Connect(function(obj) inspect(obj,false) end)
     avatarLinks[#avatarLinks+1]=character.DescendantRemoving:Connect(function(obj)
+        markModel(obj,"Saiu",describe(obj))
+        if partLinks[obj] then disconnectAll(partLinks[obj]);partLinks[obj]=nil end
         if obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("MeshPart") or obj:IsA("Trail")
             or obj:IsA("Beam") or obj:IsA("ParticleEmitter") then record("Saiu · "..describe(obj),obj:IsA("ParticleEmitter")) end
     end)
 end
 local function stopCapture()
     recording=false
-    disconnectAll(sessionLinks);disconnectAll(avatarLinks)
+    disconnectAll(sessionLinks);disconnectAll(avatarLinks);clearPartLinks()
 end
 gui.Destroying:Connect(stopCapture)
 row("Iniciar nova gravação",function()
     if recording then return end
-    captureLines={};movement={};burst={};burstAt=-1;fullReport="";omitted=0;startedAt=os.clock();recording=true
+    captureLines={};modelEvents={};movement={};burst={};burstAt=-1;fullReport="";omitted=0;startedAt=os.clock();recording=true
     captureOutput.Text="";captureStatus.Text="Gravando personagem"
     record("Início");watchAvatar(player.Character)
     sessionLinks[#sessionLinks+1]=player.CharacterAdded:Connect(function(char)
@@ -639,7 +666,9 @@ end)
 row("Parar e gerar relatório",function()
     if not recording then return end
     record("Fim");stopCapture()
-    local lines={}
+    local lines={"Modelos e ferramentas no personagem"}
+    for _,event in ipairs(modelEvents) do table.insert(lines,event) end
+    table.insert(lines,"Eventos detalhados")
     for _,entry in ipairs(captureLines) do
         table.insert(lines,entry.text..(entry.count>1 and (" ×"..entry.count) or ""))
     end

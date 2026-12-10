@@ -565,39 +565,58 @@ local captureOutput=sourceBox(card("Clonar",2,"Relatório da sessão"),"O relat�
 local recording=false
 local captureLines,sessionLinks,avatarLinks={},{},{}
 local startedAt,omitted=0,0
+local burst,burstAt={},-1
+local movement={}
+local fullReport=""
 local function disconnectAll(links)
     for _,link in ipairs(links) do link:Disconnect() end
     table.clear(links)
 end
-local function record(message)
+local function record(message,group)
     if not recording then return end
-    if #captureLines>=500 then omitted=omitted+1;return end
-    captureLines[#captureLines+1]=string.format("%6.2fs  %s",os.clock()-startedAt,message)
+    local elapsed=os.clock()-startedAt
+    local bucket=math.floor(elapsed*10)
+    if bucket~=burstAt then burst={};burstAt=bucket end
+    local existing=group and burst[message]
+    if existing then existing.count=existing.count+1;return end
+    if #captureLines>=3000 then omitted=omitted+1;return end
+    local entry={text=string.format("%6.2fs  %s",elapsed,message),count=1}
+    captureLines[#captureLines+1]=entry
+    if group then burst[message]=entry end
 end
 local function watchAvatar(character)
     disconnectAll(avatarLinks)
     if not character then record("Aguardando personagem");return end
     local watched={}
     local function describe(obj)
-        return obj.ClassName.." "..obj.Name:sub(1,80)
+        local path={}
+        local node=obj
+        while node and node~=character and #path<8 do
+            table.insert(path,1,node.Name:sub(1,64))
+            node=node.Parent
+        end
+        return obj.ClassName.." "..table.concat(path,"/")
     end
     local function inspect(obj,initial)
         if obj:IsA("Animator") and not watched[obj] then
             watched[obj]=true
             avatarLinks[#avatarLinks+1]=obj.AnimationPlayed:Connect(function(track)
-                record("Animação iniciada · "..track.Name:sub(1,80))
+                local name=track.Name:sub(1,80)
+                if name:match("^AnimProfile_Original_") then
+                    movement[name]=(movement[name] or 0)+1
+                else record("Animação iniciada · "..name) end
             end)
         end
         if obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("Trail") or obj:IsA("Beam")
             or obj:IsA("ParticleEmitter") or obj:IsA("MeshPart") and not initial then
-            record((initial and "Já presente · " or "Apareceu · ")..describe(obj))
+            record((initial and "Já presente · " or "Apareceu · ")..describe(obj),obj:IsA("ParticleEmitter"))
         end
     end
     for _,obj in ipairs(character:GetDescendants()) do inspect(obj,true) end
     avatarLinks[#avatarLinks+1]=character.DescendantAdded:Connect(function(obj) inspect(obj,false) end)
     avatarLinks[#avatarLinks+1]=character.DescendantRemoving:Connect(function(obj)
         if obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("MeshPart") or obj:IsA("Trail")
-            or obj:IsA("Beam") or obj:IsA("ParticleEmitter") then record("Saiu · "..describe(obj)) end
+            or obj:IsA("Beam") or obj:IsA("ParticleEmitter") then record("Saiu · "..describe(obj),obj:IsA("ParticleEmitter")) end
     end)
 end
 local function stopCapture()
@@ -607,7 +626,7 @@ end
 gui.Destroying:Connect(stopCapture)
 row("Iniciar nova gravação",function()
     if recording then return end
-    captureLines={};omitted=0;startedAt=os.clock();recording=true
+    captureLines={};movement={};burst={};burstAt=-1;fullReport="";omitted=0;startedAt=os.clock();recording=true
     captureOutput.Text="";captureStatus.Text="Gravando personagem"
     record("Início");watchAvatar(player.Character)
     sessionLinks[#sessionLinks+1]=player.CharacterAdded:Connect(function(char)
@@ -620,16 +639,32 @@ end)
 row("Parar e gerar relatório",function()
     if not recording then return end
     record("Fim");stopCapture()
-    if omitted>0 then captureLines[#captureLines+1]=("Limite atingido · %d eventos omitidos"):format(omitted) end
-    captureOutput.Text=table.concat(captureLines,"\n")
+    local lines={}
+    for _,entry in ipairs(captureLines) do
+        table.insert(lines,entry.text..(entry.count>1 and (" ×"..entry.count) or ""))
+    end
+    local summary={}
+    for name,count in pairs(movement) do table.insert(summary,name.." ×"..count) end
+    table.sort(summary)
+    if #summary>0 then table.insert(lines,"Movimento: "..table.concat(summary,", ")) end
+    if omitted>0 then table.insert(lines,("Limite atingido · %d eventos omitidos"):format(omitted)) end
+    fullReport=table.concat(lines,"\n")
+    captureOutput.Text=table.concat(lines,"\n",1,math.min(50,#lines))
+    if #lines>50 then captureOutput.Text=captureOutput.Text.."\n… Use Copiar ou Salvar para o relatório completo." end
     captureStatus.Text="Relatório pronto"
 end)
 row("Copiar relatório",function()
-    if recording or captureOutput.Text=="" then return end
-    local ok=pcall(function() setclipboard(captureOutput.Text) end)
-    captureStatus.Text=ok and "Relatório copiado" or "Selecione e copie o relatório"
+    if recording or fullReport=="" then return end
+    local ok=pcall(function() setclipboard(fullReport) end)
+    captureStatus.Text=ok and "Relatório copiado" or "Use Salvar relatório"
 end)
 
+row("Salvar relatório .txt",function()
+    if recording or fullReport=="" then return end
+    local filename="Mist-captura-"..os.date("%Y%m%d-%H%M%S")..".txt"
+    local ok=pcall(function() writefile(filename,fullReport) end)
+    captureStatus.Text=ok and filename or "Gravação de arquivo indisponível"
+end)
 local previousPositions=setmetatable({},{__mode="k"})
 local frame=Run.RenderStepped:Connect(function(dt)
     updateTrail()

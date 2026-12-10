@@ -15,7 +15,7 @@ local function make(class, props, container)
     return object
 end
 local function rgb(r,g,b) return Color3.fromRGB(r,g,b) end
-local ink,muted,accent=rgb(236,241,245),rgb(136,148,159),rgb(120,158,192)
+local ink,muted,accent=rgb(236,241,245),rgb(169,181,192),rgb(120,158,192)
 local gui=make("ScreenGui",{Name="KiyotoBladeBall",IgnoreGuiInset=true,ResetOnSpawn=false,DisplayOrder=40},parent)
 local function box(host,x,y,w,h,color,alpha,radius)
     local f=make("Frame",{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BorderSizePixel=0,
@@ -33,9 +33,10 @@ local panel=box(gui,0,0,720,474,rgb(6,12,17),0.10,18)
 panel.AnchorPoint=Vector2.new(.5,.5)
 panel.Position=UDim2.fromScale(.5,.5)
 local scale=make("UIScale",{},panel)
+local menuScale=1
 local function resize()
     local v=gui.AbsoluteSize
-    scale.Scale=math.min(v.X/1600,v.Y/720)
+    scale.Scale=math.max(.05,math.min(menuScale*math.min(v.X/1600,v.Y/720),v.X/736,v.Y/490))
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
 resize()
@@ -60,8 +61,23 @@ badge.BackgroundColor3=rgb(10,17,23)
 badge.BackgroundTransparency=.08
 make("UICorner",{CornerRadius=UDim.new(0,9)},badge)
 badge.Visible=false
-label(panel,"–",659,12,24,25,14,muted,true).Activated:Connect(function() panel.Visible=false;badge.Visible=true end)
-badge.Activated:Connect(function() badge.Visible=false;panel.Visible=true end)
+local tween=game:GetService("TweenService")
+local transitioning=false
+local function switchPanel(open)
+    if transitioning then return end
+    transitioning=true
+    local alpha=open and (panel:GetAttribute("PanelAlpha") or .10) or panel.BackgroundTransparency
+    badge.Visible=false
+    if open then panel.BackgroundTransparency=1;panel.Visible=true end
+    local animation=tween:Create(panel,TweenInfo.new(.15),{BackgroundTransparency=open and alpha or 1,
+        Position=UDim2.fromScale(.5,open and .5 or .51)})
+    animation:Play()
+    animation.Completed:Once(function()
+        panel.Visible=open;badge.Visible=not open;transitioning=false
+    end)
+end
+label(panel,"–",659,12,24,25,14,muted,true).Activated:Connect(function() switchPanel(false) end)
+badge.Activated:Connect(function() switchPanel(true) end)
 label(panel,"×",690,12,25,25,14,muted,true).Activated:Connect(function() gui:Destroy() end)
 local pages,buttons,columns,cards={},{},{},{}
 local names={"Combat","Detections","Automation","Cosmetics","World","Utility","Config"}
@@ -111,35 +127,131 @@ local function card(tab,col,title)
     table.insert(cards,{frame=f,title=title,tab=tab})
     return f
 end
+local input=game:GetService("UserInputService")
+local http=game:GetService("HttpService")
+local values={}
+local file="Mist-BladeBall-v1.json"
+local saved={}
+if type(readfile)=="function" then
+    local ok,data=pcall(function() return http:JSONDecode(readfile(file)) end)
+    if ok and type(data)=="table" then saved=data end
+end
+local drag
+local function stopDrag()
+    if drag then drag.page.ScrollingEnabled=true;drag=nil end
+end
+local moved=input.InputChanged:Connect(function(evt)
+    if drag and (evt==drag.input or drag.mouse and evt.UserInputType==Enum.UserInputType.MouseMovement) then
+        drag.move(evt.Position.X)
+    end
+end)
+local ended=input.InputEnded:Connect(function(evt)
+    if drag and (evt==drag.input or drag.mouse and evt.UserInputType==Enum.UserInputType.MouseButton1) then stopDrag() end
+end)
+local lost=input.WindowFocusReleased:Connect(stopDrag)
+gui.Destroying:Connect(function() moved:Disconnect();ended:Disconnect();lost:Disconnect() end)
+local ranges={
+    ["Menu scale"]={65,150,1,"%"},
+    ["Menu transparency"]={0,85,1,"%"},
+    ["Parry Accuracy"]={0,100,1,"%"},
+    ["Accuracy Range"]={1,100,1,"%"},
+    ["Spam Threshold"]={0,6,1},["Parry Count"]={1,10,1},
+    ["Lifetime"]={.05,4,.05," s"},["Width"]={0,5,.05},["Trail Count"]={1,20,1},
+    ["Transparency"]={0,1,.01},["Rainbow Speed"]={0,3,.05,"x"},
+    ["Strafe Bias"]={-100,100,1},["Pace Multiplier"]={0,200,1,"%"},
+    ["Antecedência"]={100,300,1," ms"}
+}
+local colors={Cyan=rgb(72,195,255),Pink=rgb(244,57,142),Purple=rgb(128,83,247)}
+local choices={["Curve Type"]={"Camera","Linear","Random"},["Timing"]={"Legit","Early","Late"},
+    ["Court Position"]={"Outer Ring","Center","Inner Ring"},["Temperament"]={"Steady","Aggressive","Defensive"},
+    ["Preferred Mode"]={"Any","Ranked","Classic"},["Ranked Queue"]={"FFA","Duos"},
+    ["Quick Color"]={"cyan","pink","purple"},["Parry Method"]={"Remote","Input"}}
+local enabled,window=false,180
+local function apply(name,v)
+    if name=="Menu scale" then menuScale=v/100;resize()
+    elseif name=="Menu transparency" then
+        panel:SetAttribute("PanelAlpha",v/100)
+        panel.BackgroundTransparency=v/100
+        for _,c in ipairs(cards) do c.frame.BackgroundTransparency=math.clamp(v/100+.02,0,.9) end
+    elseif name=="Antecedência" then window=v
+    elseif name=="Aviso de parry" then enabled=v end
+end
 local function controls(tab,col,title,spec)
     local f=card(tab,col,title)
     for i,entry in ipairs(spec) do
-        local name,value=entry[1],entry[2]
-        local r=label(f,name,0,0,228,type(value)=="number" and 42 or 29,10)
+        local name,default=entry[1],entry[2]
+        local key=tab.."/"..title.."/"..name
+        local v=default
+        if type(saved[key])==type(default) then v=saved[key] end
+        local r=label(f,name,0,0,228,type(default)=="number" and 42 or 29,11)
         r.LayoutOrder=i
-        if type(value)=="boolean" then
-            local track=box(r,192,5,36,20,value and accent or rgb(46,57,71),0,11)
-            local knob=box(track,value and 18 or 3,3,14,14,ink,0,8)
-            local hit=label(r,"",0,0,228,29,10,ink,true)
-            hit.Activated:Connect(function()
-                value=not value;knob.Position=UDim2.fromOffset(value and 18 or 3,3);track.BackgroundColor3=value and accent or rgb(46,57,71)
+        local function set(value) values[key]=value;apply(name,value) end
+        local function field(text,x,w,onEdit)
+            local t=make("TextBox",{Text=text,Size=UDim2.fromOffset(w,21),Position=UDim2.fromOffset(x,4),
+                Font=Enum.Font.GothamMedium,TextSize=10,TextColor3=ink,ClearTextOnFocus=false,
+                BackgroundColor3=rgb(29,36,44),BorderSizePixel=0},r)
+            make("UICorner",{CornerRadius=UDim.new(0,8)},t)
+            t.FocusLost:Connect(function() onEdit(t.Text) end)
+        end
+        if type(default)=="number" then
+            local range=ranges[name] or {0,100,1}
+            local lo,hi,step=range[1],range[2],range[3]
+            local bar=box(r,0,32,228,5,rgb(36,42,50),0,3)
+            local fill=box(bar,0,0,0,5,accent,0,3)
+            local knob=box(bar,0,-2,9,9,ink,0,5)
+            knob.AnchorPoint=Vector2.new(.5,0)
+            local number=label(r,"",152,0,76,20,10,ink)
+            number.TextXAlignment=Enum.TextXAlignment.Right
+            local function update(n)
+                n=math.clamp(lo+math.round((n-lo)/step)*step,lo,hi)
+                local ratio=(n-lo)/(hi-lo)
+                fill.Size=UDim2.fromScale(ratio,1);knob.Position=UDim2.new(ratio,0,0,-2)
+                number.Text=tostring(math.round(n*100)/100)..(range[4] or "")
+                set(n)
+            end
+            update(v)
+            local hit=label(r,"",0,19,228,23,10,ink,true)
+            hit.InputBegan:Connect(function(evt)
+                local mouse=evt.UserInputType==Enum.UserInputType.MouseButton1
+                if not mouse and evt.UserInputType~=Enum.UserInputType.Touch then return end
+                stopDrag()
+                local page=f:FindFirstAncestorWhichIsA("ScrollingFrame")
+                local function move(x)
+                    update(lo+math.clamp((x-bar.AbsolutePosition.X)/math.max(1,bar.AbsoluteSize.X),0,1)*(hi-lo))
+                end
+                drag={page=page,input=evt,mouse=mouse,move=move}
+                page.ScrollingEnabled=false;move(evt.Position.X)
             end)
-            if entry[3] then label(r,entry[3],151,0,40,29,9,muted) end
-        elseif type(value)=="number" then
-            local bar=box(r,0,34,228,5,rgb(26,30,36),0,3)
-            box(bar,0,0,228*(entry[3] or value/100),5,accent,0,3)
-            local n=label(r,tostring(value),170,0,58,18,9,muted);n.TextXAlignment=Enum.TextXAlignment.Right
-        elseif value=="Cyan" or value=="Pink" or value=="Purple" then
-            local colors={Cyan=rgb(72,195,255),Pink=rgb(244,57,142),Purple=rgb(128,83,247)}
-            box(r,199,5,29,19,colors[value],0,5)
-        elseif value then
-            local pill=box(r,114,4,114,21,rgb(24,29,35),.04,10)
-            label(pill,value,9,0,99,21,9,muted)
-        else
-            r.TextXAlignment=Enum.TextXAlignment.Center
-            r.BackgroundTransparency=.08
-            r.BackgroundColor3=rgb(24,29,35)
-            make("UICorner",{CornerRadius=UDim.new(0,9)},r)
+        elseif type(default)=="boolean" then
+            local track=box(r,192,5,36,20,accent,0,11)
+            local knob=box(track,0,3,14,14,ink,0,8)
+            local function toggle(value)
+                set(value);track.BackgroundColor3=value and accent or rgb(46,57,71)
+                tween:Create(knob,TweenInfo.new(.12),{Position=UDim2.fromOffset(value and 18 or 3,3)}):Play()
+            end
+            toggle(v)
+            label(r,"",0,0,228,29,10,ink,true).Activated:Connect(function() toggle(not values[key]) end)
+            if entry[3] then
+                local bind=key.."/key"
+                values[bind]=type(saved[bind])=="string" and saved[bind] or entry[3]
+                field(values[bind],148,40,function(text) values[bind]=text end)
+            end
+        elseif default then
+            local palette=colors[default] and {"Cyan","Pink","Purple"}
+            local options=palette or choices[name]
+            if options then
+                local pill=box(r,palette and 199 or 114,4,palette and 29 or 114,21,rgb(29,36,44),0,8)
+                local b=label(pill,"",0,0,palette and 29 or 114,21,10,ink,true)
+                b.TextXAlignment=Enum.TextXAlignment.Center
+                local idx=table.find(options,v) or 1
+                local function show()
+                    set(options[idx])
+                    if palette then pill.BackgroundColor3=colors[options[idx]] else b.Text=options[idx].."  ▾" end
+                end
+                show();b.Activated:Connect(function() idx=idx%#options+1;show() end)
+            else
+                set(v);field(v,114,114,set)
+            end
         end
     end
 end
@@ -181,21 +293,11 @@ search:GetPropertyChangedSignal("Text"):Connect(function()
     if first and not hasActive then selectTab(first) end
 end)
 selectTab(1)
-local enabled,window=false,180
 local model,hand,offset
 local swords,index={},1
 target=card("Combat",1,"Timing")
 local status=row("Aviso de parry desligado")
-row("Ativar aviso de parry",function(b)
-    enabled=not enabled
-    b.Text=enabled and "Desativar aviso de parry" or "Ativar aviso de parry"
-    status.Text=enabled and "Aguardando bola" or "Aviso de parry desligado"
-    status.BackgroundColor3=Color3.fromRGB(38,33,44)
-end)
-row("Antecedência: 180 ms",function(b)
-    window=window>=300 and 100 or window+20
-    b.Text="Antecedência: "..window.." ms"
-end)
+controls("Combat",1,"Avisos",{{"Aviso de parry",false},{"Antecedência",180}})
 target=card("Cosmetics",1,"Espadas")
 local info=row("Espadas / catálogo local")
 local function clear()
@@ -251,16 +353,50 @@ row("Experimentar na mão",function()
 end)
 row("Remover prévia",clear)
 target=card("Config",1,"Panel")
+local saveStatus=row("")
+row("Salvar configurações",function()
+    local ok=pcall(function() writefile(file,http:JSONEncode(values)) end)
+    saveStatus.Text=ok and "Salvo · carregamento automático" or "Gravação de arquivo indisponível"
+end)
+controls("Config",2,"Appearance",{{"Menu scale",100},{"Menu transparency",10}})
 row("Fechar painel",function()gui:Destroy()end)
+local trailParts={}
+local function removeTrail()
+    for _,part in ipairs(trailParts) do part:Destroy() end
+    table.clear(trailParts)
+end
+gui.Destroying:Connect(removeTrail)
+local trailPrefix="Cosmetics/Player Trail/"
+local function updateTrail()
+    local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not values[trailPrefix.."Player Trail"] or not root then
+        if trailParts[1] then removeTrail() end
+        return
+    end
+    if not trailParts[1] or trailParts[1].Parent~=root then
+        removeTrail()
+        local left=make("Attachment",{},root)
+        local right=make("Attachment",{},root)
+        trailParts={left,right,make("Trail",{Attachment0=left,Attachment1=right,FaceCamera=true},root)}
+    end
+    local width=values[trailPrefix.."Width"]/2
+    trailParts[1].Position=Vector3.new(-width,0,0)
+    trailParts[2].Position=Vector3.new(width,0,0)
+    trailParts[3].Lifetime=values[trailPrefix.."Lifetime"]
+    local color=colors[values[trailPrefix.."Color"]]
+    if values[trailPrefix.."Rainbow"] then color=Color3.fromHSV(os.clock()*.18%1,.8,1) end
+    trailParts[3].Color=ColorSequence.new(color)
+end
 local previousPositions=setmetatable({},{__mode="k"})
 local frame=Run.RenderStepped:Connect(function(dt)
+    updateTrail()
     if model then
         if hand:IsDescendantOf(workspace) then
             local socket=hand:FindFirstChild("RightGripAttachment")
             model:PivotTo((socket and socket:IsA("Attachment") and socket.WorldCFrame or hand.CFrame)*offset)
         else clear() end
     end
-    if not enabled then return end
+    if not enabled then status.Text="Aviso de parry desligado";return end
     local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
     local folder=workspace:FindFirstChild("Balls")
     local earliest
@@ -293,3 +429,28 @@ local frame=Run.RenderStepped:Connect(function(dt)
     if status.Text~=msg then status.Text=msg;status.BackgroundColor3=signal and Color3.fromRGB(175,48,62) or Color3.fromRGB(38,33,44) end
 end)
 gui.Destroying:Connect(function() frame:Disconnect();clear() end)
+
+local veil=make("CanvasGroup",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(),BackgroundTransparency=.36,
+    BorderSizePixel=0,ZIndex=20,Active=true},gui)
+local splash=box(veil,0,0,328,122,rgb(20,26,34),.02,16)
+splash.AnchorPoint=Vector2.new(.5,.5);splash.Position=UDim2.fromScale(.5,.5)
+make("UIScale",{Scale=scale.Scale},splash)
+label(splash,"≋",20,14,35,42,26,accent)
+label(splash,"Mist",69,16,100,22,14)
+local stage=label(splash,"Loading interface",69,39,180,18,10,muted)
+local percent=label(splash,"0%",287,16,40,22,11)
+local rail=box(splash,17,72,294,4,rgb(52,61,72),0,3)
+local progress=box(rail,0,0,0,4,ink,0,3)
+label(splash,"Hide",268,83,48,26,11,ink,true).Activated:Connect(function() veil.Visible=false end)
+task.spawn(function()
+    for i,text in ipairs({"Loading icons","Loading controls","Ready"}) do
+        if not veil.Parent then return end
+        stage.Text=text;percent.Text=math.round(i/3*100).."%"
+        tween:Create(progress,TweenInfo.new(.23),{Size=UDim2.fromScale(i/3,1)}):Play()
+        task.wait(.26)
+    end
+    if veil.Parent then
+        local fade=tween:Create(veil,TweenInfo.new(.25),{GroupTransparency=1})
+        fade:Play();fade.Completed:Wait();veil:Destroy()
+    end
+end)

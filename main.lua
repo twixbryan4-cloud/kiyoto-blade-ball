@@ -2,7 +2,7 @@
 local Players = game:GetService("Players")
 local Run = game:GetService("RunService")
 local Storage = game:GetService("ReplicatedStorage")
-local Input = game:GetService("UserInputService")
+
 local player = Players.LocalPlayer
 local parent = player:WaitForChild("PlayerGui")
 local previous = parent:FindFirstChild("KiyotoBladeBall")
@@ -22,6 +22,9 @@ make("UICorner",{CornerRadius=UDim.new(0,10)},panel)
 make("UIPadding",{PaddingTop=UDim.new(0,8),PaddingBottom=UDim.new(0,8),PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,8)},panel)
 make("UIListLayout",{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},panel)
 local order=0
+local section="Geral"
+local sections={}
+local active="Combate"
 local function row(title,callback)
     order=order+1
     local object=make(callback and "TextButton" or "TextLabel",{LayoutOrder=order,Text=title,TextWrapped=true,
@@ -30,6 +33,8 @@ local function row(title,callback)
         BorderSizePixel=0},panel)
     make("UICorner",{CornerRadius=UDim.new(0,6)},object)
     if callback then object.Activated:Connect(function() callback(object) end) end
+    sections[object]=section
+    object.Visible=section=="Geral" or section==active
     return object
 end
 local enabled,window=false,180
@@ -38,7 +43,20 @@ local swords,index={},1
 local badge=make("TextButton",{Text="KIYOTO",Size=UDim2.fromOffset(76,30),Position=UDim2.new(0,12,0.15,-32),
     BackgroundColor3=Color3.fromRGB(136,40,67),TextColor3=Color3.new(1,1,1)},gui)
 badge.Activated:Connect(function()panel.Visible=not panel.Visible end)
-row("KIYOTO   /   BLADE BALL")
+row("KIYOTO   /   BLADE BALL   ·   1.1")
+local nav=row("Combate",function() end)
+nav.BackgroundTransparency=1
+nav.Text=""
+for i,name in ipairs({"Combate","Cosméticos"}) do
+    local tab=make("TextButton",{Text=name,Size=UDim2.new(.5,-2,1,0),Position=UDim2.fromScale((i-1)*.5,0),
+        BackgroundColor3=Color3.fromRGB(79,41,60),TextColor3=Color3.new(1,1,1),BorderSizePixel=0},nav)
+    tab.Activated:Connect(function()
+        active=name
+        for widget,group in pairs(sections) do widget.Visible=group=="Geral" or group==name end
+        panel.CanvasPosition=Vector2.zero
+    end)
+end
+section="Combate"
 local status=row("Aviso de parry desligado")
 row("Ativar aviso de parry",function(b)
     enabled=not enabled
@@ -50,6 +68,7 @@ row("Antecedência: 180 ms",function(b)
     window=window>=300 and 100 or window+20
     b.Text="Antecedência: "..window.." ms"
 end)
+section="Cosméticos"
 local info=row("Espadas / catálogo local")
 local function clear()
     if model then model:Destroy(); model=nil end
@@ -60,11 +79,20 @@ local function selectItem(n)
 end
 row("Buscar espadas",function()
     swords={}
+    local seen={}
+    local function visit(node)
+        if seen[node] then return end
+        seen[node]=true
+        if node:IsA("BasePart") or ((node:IsA("Model") or node:IsA("Tool")) and node:FindFirstChildWhichIsA("BasePart",true)) then
+            table.insert(swords,node)
+        else
+            for _,child in ipairs(node:GetChildren()) do visit(child) end
+        end
+    end
     for _,item in ipairs(Storage:GetDescendants()) do
-        local group=item.Parent and item.Parent.Name:lower()
-        if (group=="swords" or group=="swordmodels" or group=="weapons" or group=="blades")
-            and (item:IsA("BasePart") or ((item:IsA("Model") or item:IsA("Tool")) and item:FindFirstChildWhichIsA("BasePart",true))) then
-            table.insert(swords,item)
+        local group=item.Name:lower():gsub("[%s_]","")
+        if item:IsA("Folder") and (group=="swords" or group=="swordmodels" or group=="swordskins" or group=="weapons" or group=="blades") then
+            for _,child in ipairs(item:GetChildren()) do visit(child) end
         end
     end
     table.sort(swords,function(a,b)return a.Name<b.Name end)
@@ -94,8 +122,10 @@ row("Experimentar na mão",function()
     hand=palm;model=preview;preview:PivotTo(palm.CFrame*offset);preview.Parent=workspace
 end)
 row("Remover prévia",clear)
+section="Geral"
 row("Fechar painel",function()gui:Destroy()end)
-local frame=Run.RenderStepped:Connect(function()
+local previousPositions=setmetatable({},{__mode="k"})
+local frame=Run.RenderStepped:Connect(function(dt)
     if model then
         if hand:IsDescendantOf(workspace) then
             local socket=hand:FindFirstChild("RightGripAttachment")
@@ -107,10 +137,19 @@ local frame=Run.RenderStepped:Connect(function()
     local folder=workspace:FindFirstChild("Balls")
     local earliest
     if root and folder then
-        for _,ball in ipairs(folder:GetChildren()) do
-            if ball:IsA("BasePart") and ball:GetAttribute("realBall")~=false and ball:GetAttribute("target")==player.Name then
+        for _,entry in ipairs(folder:GetChildren()) do
+            local ball=entry:IsA("BasePart") and entry or entry:IsA("Model") and (entry.PrimaryPart or entry:FindFirstChildWhichIsA("BasePart",true))
+            local target=entry:GetAttribute("target") or entry:GetAttribute("Target") or (ball and ball:GetAttribute("target"))
+            if ball and entry:GetAttribute("realBall")~=false and (target==player.Name or tonumber(target)==player.UserId) then
                 local delta=root.Position-ball.Position
-                local velocity=ball.AssemblyLinearVelocity-root.AssemblyLinearVelocity
+                local movement=ball.AssemblyLinearVelocity
+                local now=os.clock()
+                local sample=previousPositions[ball]
+                if movement.Magnitude<1 and sample and now>sample.at and now-sample.at<0.15 then
+                    movement=(ball.Position-sample.pos)/(now-sample.at)
+                end
+                previousPositions[ball]={pos=ball.Position,at=now}
+                local velocity=movement-root.AssemblyLinearVelocity
                 local speed=velocity.Magnitude
                 if speed>1 then
                     local t=delta:Dot(velocity)/(speed*speed)
@@ -122,7 +161,7 @@ local frame=Run.RenderStepped:Connect(function()
         end
     end
     local signal=earliest and earliest<=window/1000
-    local msg=signal and "DEFENDA AGORA" or earliest and "Bola vindo na sua direção" or "Aguardando bola em sua direção"
+    local msg=signal and "DEFENDA AGORA" or earliest and "Bola vindo na sua direção" or (not folder and "Pasta Balls ausente neste mapa" or not root and "Aguardando personagem" or "Aguardando trajetória em sua direção")
     if status.Text~=msg then status.Text=msg;status.BackgroundColor3=signal and Color3.fromRGB(175,48,62) or Color3.fromRGB(38,33,44) end
 end)
 gui.Destroying:Connect(function() frame:Disconnect();clear() end)

@@ -351,9 +351,30 @@ local status=row("Aviso de parry desligado")
 controls("Combat",1,"Avisos",{{"Aviso de parry",false},{"Antecedência",180}})
 target=card("Cosmetics",1,"Espadas")
 local info=row("Espadas / catálogo local")
+local hiddenParts={}
+local swordAdded
 local function clear()
-    if model then model:Destroy(); model=nil end
+    if swordAdded then swordAdded:Disconnect();swordAdded=nil end
+    for part,original in pairs(hiddenParts) do
+        if part.Parent and part.LocalTransparencyModifier==1 then part.LocalTransparencyModifier=original end
+    end
+    table.clear(hiddenParts)
+    if model then model:Destroy();model=nil end
 end
+local function hideBaseSword(character)
+    local function hide(part)
+        if not part:IsA("BasePart") or hiddenParts[part]~=nil then return end
+        local sword=part:FindFirstAncestor("Base Sword")
+        if sword and sword:IsA("Model") and sword:IsDescendantOf(character) then
+            hiddenParts[part]=part.LocalTransparencyModifier
+            part.LocalTransparencyModifier=1
+        end
+    end
+    swordAdded=character.DescendantAdded:Connect(hide)
+    for _,part in ipairs(character:GetDescendants()) do hide(part) end
+end
+local characterLeaving=player.CharacterRemoving:Connect(clear)
+gui.Destroying:Connect(function() characterLeaving:Disconnect() end)
 local function selectItem(n)
     index=#swords>0 and ((n-1)%#swords+1) or 1
     info.Text=#swords>0 and (index.."/"..#swords.."  "..swords[index].Name) or "Nenhuma espada carregada"
@@ -401,6 +422,8 @@ row("Experimentar na mão",function()
     clear()
     offset=(socket and socket:IsA("Attachment") and socket.CFrame:Inverse() or CFrame.new())*grip.CFrame:ToObjectSpace(preview:GetPivot())
     hand=palm;model=preview;preview:PivotTo(palm.CFrame*offset);preview.Parent=workspace
+    hideBaseSword(char)
+    info.Text="Prévia equipada · "..src.Name
 end)
 row("Remover prévia",clear)
 target=card("Config",1,"Panel")

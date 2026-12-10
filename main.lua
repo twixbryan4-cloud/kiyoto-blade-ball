@@ -80,9 +80,9 @@ label(panel,"–",659,12,24,25,14,muted,true).Activated:Connect(function() switc
 badge.Activated:Connect(function() switchPanel(true) end)
 label(panel,"×",690,12,25,25,14,muted,true).Activated:Connect(function() gui:Destroy() end)
 local pages,buttons,columns,cards={},{},{},{}
-local names={"Combat","Detections","Automation","Cosmetics","World","Utility","Config"}
-local descriptions={"Parry and spam","Ability Detections","Queue, rewards and AI play","Skins, trails and streaks","","",""}
-local icons={"⚔","♢","▣","✧","◎","⚒","⚙"}
+local names={"Combat","Detections","Automation","Cosmetics","World","Utility","Config","Clonar"}
+local descriptions={"Parry and spam","Ability Detections","Queue, rewards and AI play","Skins, trails and streaks","","","","Análise de código Luau"}
+local icons={"⚔","♢","▣","✧","◎","⚒","⚙","≡"}
 local function list(host,gap)
     make("UIListLayout",{Padding=UDim.new(0,gap),SortOrder=Enum.SortOrder.LayoutOrder},host)
 end
@@ -101,7 +101,7 @@ for _,g in ipairs({{"⌂   Main",77},{"◉   Visuals",207},{"▣   System",304}}
     box(panel,78,g[2],100,1,muted,.81)
 end
 for i,name in ipairs(names) do
-    local y=({86,119,153,216,250,313,347})[i]
+    local y=({86,119,153,216,250,313,347,380})[i]
     local b=label(panel,"   "..icons[i].."    "..name,20,y,158,30,11,muted,true)
     b.BackgroundColor3=rgb(45,55,64)
     make("UICorner",{CornerRadius=UDim.new(0,7)},b)
@@ -387,6 +387,79 @@ local function updateTrail()
     if values[trailPrefix.."Rainbow"] then color=Color3.fromHSV(os.clock()*.18%1,.8,1) end
     trailParts[3].Color=ColorSequence.new(color)
 end
+-- Preserve line numbers while masking comments and literals in pasted Luau.
+local function declarations(source)
+    local pieces={}
+    local i,start=1,1
+    while i<=#source do
+        local c=source:sub(i,i)
+        local comment=source:sub(i,i+1)=="--"
+        local at=comment and i+2 or i
+        local finish
+        if source:sub(at,at)=="[" then
+            local first,last,equals=source:find("^%[(=*)%[",at)
+            if first==at then
+                local _,closing=source:find("]"..equals.."]",last+1,true)
+                finish=closing or #source
+            end
+        end
+        if not finish and comment then
+            finish=(source:find("\n",at,true) or (#source+1))-1
+        elseif not finish and (c=="'" or c=='"' or c=="`") then
+            local j=i+1
+            while j<=#source do
+                local ch=source:sub(j,j)
+                if ch==c then j=j+1;break end
+                j=j+(ch=="\\" and 2 or 1)
+            end
+            finish=math.min(j-1,#source)
+        end
+        if finish then
+            pieces[#pieces+1]=source:sub(start,i-1)
+            pieces[#pieces+1]=source:sub(i,finish):gsub("[^\n]"," ")
+            i=finish+1;start=i
+        else i=i+1 end
+    end
+    pieces[#pieces+1]=source:sub(start)
+    local code=table.concat(pieces)
+    local hits={}
+    for _,pattern in ipairs({"()%f[%w_]function%s+([%a_][%w_%.:]*)%s*%(",
+        "()%f[%w_]([%a_][%w_%.]*)%s*=%s*function%s*%("}) do
+        for pos,name in code:gmatch(pattern) do hits[#hits+1]={pos=pos,name=name} end
+    end
+    table.sort(hits,function(a,b)return a.pos<b.pos end)
+    local lines={}
+    local line,previous=1,1
+    for _,hit in ipairs(hits) do
+        local _,count=code:sub(previous,hit.pos-1):gsub("\n","")
+        line=line+count;previous=hit.pos
+        lines[#lines+1]=string.format("L%d  %s",line,hit.name)
+    end
+    return lines
+end
+target=card("Clonar",1,"Código-fonte")
+local function sourceBox(holder,placeholder)
+    local t=make("TextBox",{Size=UDim2.fromOffset(228,146),LayoutOrder=2,Text="",PlaceholderText=placeholder,
+        MultiLine=true,ClearTextOnFocus=false,TextWrapped=true,ClipsDescendants=true,TextSize=11,Font=Enum.Font.Code,
+        TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,
+        BackgroundColor3=rgb(24,29,35),TextColor3=ink,BorderSizePixel=0},holder)
+    return t
+end
+local sourceInput=sourceBox(target,"Cole aqui o código Luau do outro painel")
+local result=card("Clonar",2,"Funções encontradas")
+local report=sourceBox(result,"O resultado aparece aqui")
+report.AutomaticSize=Enum.AutomaticSize.Y
+local note=row("Aguardando código")
+row("Analisar funções",function()
+    local source=sourceInput.Text
+    report.Text=""
+    if #source==0 then note.Text="Cole o código primeiro";return end
+    if #source>512000 then note.Text="Analise em partes de até 500 KB";return end
+    local lines=declarations(source)
+    note.Text=tostring(#lines).." declarações encontradas"
+    report.Text=#lines>0 and table.concat(lines,"\n") or "Nenhuma declaração nomeada. Se colou um loadstring, use o código-fonte do arquivo que ele carrega."
+end)
+
 local previousPositions=setmetatable({},{__mode="k"})
 local frame=Run.RenderStepped:Connect(function(dt)
     updateTrail()

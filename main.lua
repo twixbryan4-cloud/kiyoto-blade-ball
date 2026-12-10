@@ -53,14 +53,40 @@ local sub=label(panel,"Parry and spam",202,35,260,17,10,muted)
 local search=make("TextBox",{Position=UDim2.fromOffset(506,13),Size=UDim2.fromOffset(142,24),PlaceholderText="Search all tabs",
     Text="",ClearTextOnFocus=false,Font=Enum.Font.Gotham,TextSize=10,TextColor3=ink,BackgroundColor3=rgb(25,34,42),BackgroundTransparency=.22,BorderSizePixel=0},panel)
 make("UICorner",{CornerRadius=UDim.new(1,0)},search)
-local badge=label(gui,"Mist",0,0,96,30,15,ink,true)
-badge.Position=UDim2.fromScale(.5,.5)
+local function outline(widget,color,alpha)
+    make("UIStroke",{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Thickness=1,Color=color,Transparency=alpha},widget)
+end
+outline(panel,accent,.58)
+outline(search,accent,.8)
+box(panel,191,54,511,1,accent,.81)
+local badge=label(gui,"Mist",0,0,92,44,16,ink,true)
+badge.Name="MistLauncher"
 badge.AnchorPoint=Vector2.new(.5,.5)
 badge.TextXAlignment=Enum.TextXAlignment.Center
-badge.BackgroundColor3=rgb(10,17,23)
-badge.BackgroundTransparency=.08
-make("UICorner",{CornerRadius=UDim.new(0,9)},badge)
-badge.Visible=false
+badge.Text="     Mist"
+badge.AutoButtonColor=false
+badge.BackgroundColor3=rgb(20,32,45)
+badge.BackgroundTransparency=.04
+make("UICorner",{CornerRadius=UDim.new(0,15)},badge)
+outline(badge,accent,.28)
+for i,width in ipairs({13,19,14}) do
+    box(badge,13+(19-width)/2,13+i*4,width,2,accent,0,2)
+end
+panel.Visible=false
+local input=game:GetService("UserInputService")
+local placement=Vector2.new(.13,.47)
+local function placeBadge(point)
+    local v=gui.AbsoluteSize
+    if v.X<=0 or v.Y<=0 then return end
+    local margin=badge.AbsoluteSize/2+Vector2.new(6,6)
+    local x=math.clamp(point.X,math.min(v.X/2,margin.X),math.max(v.X/2,v.X-margin.X))
+    local y=math.clamp(point.Y,math.min(v.Y/2,margin.Y),math.max(v.Y/2,v.Y-margin.Y))
+    placement=Vector2.new(x/v.X,y/v.Y)
+    badge.Position=UDim2.fromScale(placement.X,placement.Y)
+end
+local function fitBadge() placeBadge(placement*gui.AbsoluteSize) end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitBadge)
+fitBadge()
 local tween=game:GetService("TweenService")
 local transitioning=false
 local function switchPanel(open)
@@ -77,7 +103,33 @@ local function switchPanel(open)
     end)
 end
 label(panel,"–",659,12,24,25,14,muted,true).Activated:Connect(function() switchPanel(false) end)
-badge.Activated:Connect(function() switchPanel(true) end)
+local gesture
+badge.InputBegan:Connect(function(evt)
+    local mouse=evt.UserInputType==Enum.UserInputType.MouseButton1
+    if gesture or transitioning or (not mouse and evt.UserInputType~=Enum.UserInputType.Touch) then return end
+    gesture={input=evt,mouse=mouse,start=Vector2.new(evt.Position.X,evt.Position.Y),
+        origin=placement*gui.AbsoluteSize,dragging=false}
+end)
+local function updateGesture(evt)
+    local delta=Vector2.new(evt.Position.X,evt.Position.Y)-gesture.start
+    if delta.Magnitude>=7 then gesture.dragging=true end
+    if gesture.dragging then placeBadge(gesture.origin+delta) end
+end
+local badgeMove=input.InputChanged:Connect(function(evt)
+    if gesture and (evt==gesture.input or gesture.mouse and evt.UserInputType==Enum.UserInputType.MouseMovement) then
+        updateGesture(evt)
+    end
+end)
+local badgeEnd=input.InputEnded:Connect(function(evt)
+    if not gesture or not (evt==gesture.input or gesture.mouse and evt.UserInputType==Enum.UserInputType.MouseButton1) then return end
+    if evt.UserInputState==Enum.UserInputState.Cancel then gesture=nil;return end
+    updateGesture(evt)
+    local tap=not gesture.dragging
+    gesture=nil
+    if tap then switchPanel(true) end
+end)
+local badgeFocus=input.WindowFocusReleased:Connect(function() gesture=nil end)
+gui.Destroying:Connect(function() badgeMove:Disconnect();badgeEnd:Disconnect();badgeFocus:Disconnect() end)
 label(panel,"×",690,12,25,25,14,muted,true).Activated:Connect(function() gui:Destroy() end)
 local pages,buttons,columns,cards={},{},{},{}
 local names={"Combat","Detections","Automation","Cosmetics","World","Utility","Config","Clonar"}
@@ -127,7 +179,6 @@ local function card(tab,col,title)
     table.insert(cards,{frame=f,title=title,tab=tab})
     return f
 end
-local input=game:GetService("UserInputService")
 local http=game:GetService("HttpService")
 local values={}
 local file="Mist-BladeBall-v1.json"

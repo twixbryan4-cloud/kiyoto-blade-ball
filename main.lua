@@ -348,6 +348,31 @@ local model,hand,offset
 local swords,index={},1
 target=card("Combat",1,"Timing")
 local status=row("Aviso de parry desligado")
+local lastParry=row("Última defesa: aguardando")
+local animatorLink,descendantLink
+local function detachParry()
+    if animatorLink then animatorLink:Disconnect();animatorLink=nil end
+    if descendantLink then descendantLink:Disconnect();descendantLink=nil end
+end
+local function watchParry(character)
+    detachParry()
+    local function attach(obj)
+        if not obj:IsA("Animator") or not obj.Parent or not obj.Parent:IsA("Humanoid") or obj.Parent.Parent~=character then return end
+        if animatorLink then animatorLink:Disconnect() end
+        animatorLink=obj.AnimationPlayed:Connect(function(track)
+            if track.Name=="SuccessParry" then
+                lastParry.Text="SuccessParry observado · "..os.date("%H:%M:%S")
+            end
+        end)
+    end
+    descendantLink=character.DescendantAdded:Connect(attach)
+    for _,obj in ipairs(character:GetDescendants()) do attach(obj) end
+end
+local onSpawn=player.CharacterAdded:Connect(watchParry)
+local onLeave=player.CharacterRemoving:Connect(detachParry)
+if player.Character then watchParry(player.Character) end
+gui.Destroying:Connect(function() onSpawn:Disconnect();onLeave:Disconnect();detachParry() end)
+
 controls("Combat",1,"Avisos",{{"Aviso de parry",false},{"Antecedência",180}})
 target=card("Cosmetics",1,"Espadas")
 local info=row("Espadas / catálogo local")

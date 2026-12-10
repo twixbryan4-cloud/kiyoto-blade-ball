@@ -460,6 +460,77 @@ row("Analisar funções",function()
     report.Text=#lines>0 and table.concat(lines,"\n") or "Nenhuma declaração nomeada. Se colou um loadstring, use o código-fonte do arquivo que ele carrega."
 end)
 
+target=card("Clonar",1,"Observar personagem")
+local captureStatus=row("Gravação parada")
+local captureOutput=sourceBox(card("Clonar",2,"Relatório da sessão"),"O relatório aparece ao parar")
+local recording=false
+local captureLines,sessionLinks,avatarLinks={},{},{}
+local startedAt,omitted=0,0
+local function disconnectAll(links)
+    for _,link in ipairs(links) do link:Disconnect() end
+    table.clear(links)
+end
+local function record(message)
+    if not recording then return end
+    if #captureLines>=500 then omitted=omitted+1;return end
+    captureLines[#captureLines+1]=string.format("%6.2fs  %s",os.clock()-startedAt,message)
+end
+local function watchAvatar(character)
+    disconnectAll(avatarLinks)
+    if not character then record("Aguardando personagem");return end
+    local watched={}
+    local function describe(obj)
+        return obj.ClassName.." "..obj.Name:sub(1,80)
+    end
+    local function inspect(obj,initial)
+        if obj:IsA("Animator") and not watched[obj] then
+            watched[obj]=true
+            avatarLinks[#avatarLinks+1]=obj.AnimationPlayed:Connect(function(track)
+                record("Animação iniciada · "..track.Name:sub(1,80))
+            end)
+        end
+        if obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("Trail") or obj:IsA("Beam")
+            or obj:IsA("ParticleEmitter") or obj:IsA("MeshPart") and not initial then
+            record((initial and "Já presente · " or "Apareceu · ")..describe(obj))
+        end
+    end
+    for _,obj in ipairs(character:GetDescendants()) do inspect(obj,true) end
+    avatarLinks[#avatarLinks+1]=character.DescendantAdded:Connect(function(obj) inspect(obj,false) end)
+    avatarLinks[#avatarLinks+1]=character.DescendantRemoving:Connect(function(obj)
+        if obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("MeshPart") or obj:IsA("Trail")
+            or obj:IsA("Beam") or obj:IsA("ParticleEmitter") then record("Saiu · "..describe(obj)) end
+    end)
+end
+local function stopCapture()
+    recording=false
+    disconnectAll(sessionLinks);disconnectAll(avatarLinks)
+end
+gui.Destroying:Connect(stopCapture)
+row("Iniciar nova gravação",function()
+    if recording then return end
+    captureLines={};omitted=0;startedAt=os.clock();recording=true
+    captureOutput.Text="";captureStatus.Text="Gravando personagem"
+    record("Início");watchAvatar(player.Character)
+    sessionLinks[#sessionLinks+1]=player.CharacterAdded:Connect(function(char)
+        record("Personagem reapareceu");watchAvatar(char)
+    end)
+end)
+row("Marcar próxima ação",function()
+    if recording then record("──── Próxima ação ────") end
+end)
+row("Parar e gerar relatório",function()
+    if not recording then return end
+    record("Fim");stopCapture()
+    if omitted>0 then captureLines[#captureLines+1]=("Limite atingido · %d eventos omitidos"):format(omitted) end
+    captureOutput.Text=table.concat(captureLines,"\n")
+    captureStatus.Text="Relatório pronto"
+end)
+row("Copiar relatório",function()
+    if recording or captureOutput.Text=="" then return end
+    local ok=pcall(function() setclipboard(captureOutput.Text) end)
+    captureStatus.Text=ok and "Relatório copiado" or "Selecione e copie o relatório"
+end)
+
 local previousPositions=setmetatable({},{__mode="k"})
 local frame=Run.RenderStepped:Connect(function(dt)
     updateTrail()

@@ -20,7 +20,7 @@ local card = make("Frame", screen, {
     AnchorPoint=Vector2.new(.5,.5), BackgroundColor3=ink, BorderSizePixel=0
 })
 make("UICorner", card, {CornerRadius=UDim.new(0,18)})
-make("UIStroke", card, {Color=ruby, Thickness=1.5})
+make("UIStroke", card, {Color=rgb(98,55,75), Thickness=1.2})
 local scale = make("UIScale", card, {})
 local function fit()
     local size = screen.AbsoluteSize
@@ -49,22 +49,87 @@ local function item(parent, class, title, x,y,w,h, size, color)
     return obj
 end
 
-item(card,"TextLabel","KIYOTO  /  Servers",18,10,230,40,19).Font = Enum.Font.GothamBold
-local minimize = item(card,"TextButton","−",271,8,43,42,24,surface)
-local close = item(card,"TextButton","×",322,8,43,42,24,surface)
+local tween = game:GetService("TweenService")
+local white, muted, rose = rgb(255,248,251), rgb(184,177,194), rgb(255,114,150)
+local function gradient(obj, a,b,angle)
+    make("UIGradient",obj,{Color=ColorSequence.new(a,b),Rotation=angle})
+end
+card.BackgroundColor3 = Color3.new(1,1,1)
+gradient(card,rgb(46,23,37),rgb(15,16,23),64)
+local function animate(obj, props)
+    tween:Create(obj,TweenInfo.new(.22,Enum.EasingStyle.Quart,Enum.EasingDirection.Out),props):Play()
+end
+local badge = item(card,"TextLabel","K",18,16,42,42,24,ruby)
+badge.TextXAlignment = Enum.TextXAlignment.Center
+badge.Font = Enum.Font.GothamBlack
+item(card,"TextLabel","KIYOTO",73,14,170,25,20).Font = Enum.Font.GothamBold
+item(card,"TextLabel","S E R V E R S",74,39,170,18,11).TextColor3 = rose
+local minimize = item(card,"TextButton","−",271,16,42,42,23,surface)
+local close = item(card,"TextButton","×",322,16,42,42,24,surface)
 local open = item(screen,"TextButton","KIYOTO",10,72,93,44,14,ruby)
 open.Visible = false
-item(card,"TextLabel","SALA ATUAL",18,58,160,34,13).TextColor3 = rgb(255,126,150)
-local selectId = item(card,"TextButton","Selecionar ID",216,54,148,40,14,surface)
-local current = item(card,"TextBox",id,18,100,346,44,14,surface)
-current.PlaceholderText = "ID indisponível"
-current.FocusLost:Connect(function() current.Text = id end)
-item(card,"TextLabel","DESTINO",18,153,346,24,13).TextColor3 = rgb(255,126,150)
-local target = item(card,"TextBox","",18,182,346,46,14,surface)
-target.PlaceholderText = "Cole o JobId completo aqui"
-local join = item(card,"TextButton","Teleportar",18,240,346,48,17,ruby)
-local info = item(card,"TextLabel","Use uma sala pública deste mesmo lugar.",18,294,346,48,14)
-info.TextColor3 = rgb(209,200,212)
+
+local function block(parent,x,y,w,h,color)
+    local f = make("Frame",parent,{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),
+        BackgroundColor3=color or ink,BackgroundTransparency=color and 0 or 1,BorderSizePixel=0})
+    if color then make("UICorner",f,{CornerRadius=UDim.new(0,13)}) end
+    return f
+end
+local tabs = block(card,18,76,346,50,rgb(13,13,19))
+local active = block(tabs,4,4,169,42,rgb(68,33,50))
+make("UIStroke",active,{Color=rgb(125,47,74),Thickness=1})
+local home = item(tabs,"TextButton","Meu servidor",4,4,169,42,14)
+local away = item(tabs,"TextButton","Teleportar",173,4,169,42,14)
+local mine = block(card,18,142,346,204)
+local other = block(card,18,142,346,204)
+local function page(frame,title,placeholder,action,tip)
+    item(frame,"TextLabel",title,2,0,340,22,12).TextColor3 = rose
+    local box = item(frame,"TextBox","",0,30,346,52,14,rgb(12,13,19))
+    box.PlaceholderText = placeholder
+    local line = make("UIStroke",box,{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,
+        Color=rgb(62,57,72),Thickness=1})
+    box.Focused:Connect(function() animate(line,{Color=rose}) end)
+    box.FocusLost:Connect(function() animate(line,{Color=rgb(62,57,72)}) end)
+    local button = item(frame,"TextButton",action,0,96,346,48,16,Color3.new(1,1,1))
+    button.Font = Enum.Font.GothamBold
+    -- Aplique o gradiente ao fundo para preservar o texto branco.
+    local base = block(frame,0,96,346,48,Color3.new(1,1,1))
+    gradient(base,rgb(221,28,79),rgb(160,11,60),12)
+    button.BackgroundTransparency = 1
+    button.ZIndex = 2
+    local press = make("UIScale",base,{})
+    base.AnchorPoint = Vector2.new(.5,.5)
+    base.Position = UDim2.fromOffset(173,120)
+    button.MouseButton1Down:Connect(function() animate(press,{Scale=.965}) end)
+    button.MouseButton1Up:Connect(function() animate(press,{Scale=1}) end)
+    button.MouseLeave:Connect(function() animate(press,{Scale=1}) end)
+    local info = item(frame,"TextLabel",tip,2,150,342,46,13)
+    info.TextColor3 = muted
+    info.TextXAlignment = Enum.TextXAlignment.Center
+    return box, button, info
+end
+local current, selectId, hint = page(mine,"ID DO SERVIDOR","ID indisponível","Selecionar ID",
+    "Selecione o ID e use Copiar no menu do celular ou Ctrl+C no computador.")
+local target, join, info = page(other,"SERVIDOR DE DESTINO","Cole o JobId completo aqui","Teleportar",
+    "Use o ID de uma sala pública deste mesmo lugar.")
+current.Text = id
+current:GetPropertyChangedSignal("Text"):Connect(function()
+    if current.Text ~= id then current.Text = id end
+end)
+local function switch(destination)
+    current:ReleaseFocus()
+    target:ReleaseFocus()
+    other.Visible, mine.Visible = destination, not destination
+    home.TextColor3 = destination and muted or white
+    away.TextColor3 = destination and white or muted
+    animate(active,{Position=UDim2.fromOffset(destination and 173 or 4,4)})
+    local pane = destination and other or mine
+    pane.Position = UDim2.fromOffset(destination and 32 or 4,142)
+    animate(pane,{Position=UDim2.fromOffset(18,142)})
+end
+home.Activated:Connect(function() switch(false) end)
+away.Activated:Connect(function() switch(true) end)
+switch(false)
 local busy = false
 local function finish(message)
     busy = false
@@ -72,12 +137,14 @@ local function finish(message)
     info.Text = message
 end
 if remote then
-    remote.OnClientEvent:Connect(finish)
+    local connection = remote.OnClientEvent:Connect(finish)
+    screen.Destroying:Connect(function() connection:Disconnect() end)
 else
     info.Text = "Instale o Script em ServerScriptService."
 end
 if remote and id == "" then info.Text = "Disponível em salas públicas fora do Studio." end
 
+if id == "" then hint.Text = info.Text end
 selectId.Activated:Connect(function()
     if id == "" then return end
     current.Text = id
@@ -88,7 +155,7 @@ selectId.Activated:Connect(function()
             current.SelectionStart = 1
         end
     end)
-    info.Text = "Use Copiar no celular ou Ctrl+C no computador."
+    hint.Text = "Use Copiar no celular ou Ctrl+C no computador."
 end)
 
 join.Activated:Connect(function()

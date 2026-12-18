@@ -10,9 +10,9 @@ Painel para entrar em outra sala pública do mesmo lugar em uma experiência que
 
 ## Usar em duas contas
 
-Na primeira sala, toque em **Selecionar ID** e use **Copiar** no menu do celular ou Ctrl+C no computador. Se necessário, mantenha o dedo sobre o campo e escolha **Selecionar tudo**. Mantenha a sala ativa. Se o último jogador sair, ela pode fechar.
+Na aba **Meu servidor**, toque em **Selecionar ID** e use **Copiar** no menu do celular ou Ctrl+C no computador. Se necessário, mantenha o dedo sobre o campo e escolha **Selecionar tudo**. Mantenha a sala ativa. Se o último jogador sair, ela pode fechar.
 
-Na outra conta, entre em uma sala pública do mesmo lugar. Cole o JobId completo em **Destino** e toque em **Teleportar**. Confira o ID ao chegar. Uma sala cheia, encerrada ou sem acesso pode impedir a entrada. O código curto da lista de servidores não é suficiente.
+Na outra conta, entre em uma sala pública do mesmo lugar. Abra a aba **Teleportar** e cole o JobId completo em **Servidor de destino** e toque em **Teleportar**. Confira o ID ao chegar. Uma sala cheia, encerrada ou sem acesso pode impedir a entrada. O código curto da lista de servidores não é suficiente.
 
 Use **−** para minimizar e **KIYOTO** para reabrir. **×** fecha até a próxima entrada no jogo.
 
